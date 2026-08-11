@@ -1,0 +1,4 @@
+interface:
+  display_name: "文献汇报生成器"
+  short_description: "按用户的周报文献汇报模板，把论文 PDF 自动生成 PPTX"
+  default_prompt: "用 weekly-literature-report 把这篇论文做成文献汇报 PPT"
