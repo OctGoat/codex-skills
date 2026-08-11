@@ -21,6 +21,15 @@ import shutil
 import subprocess
 import sys
 
+# Windows consoles often default to GBK/CP936; the final manifest dump contains
+# Unicode characters (e.g. U+2011) that GBK cannot encode. Force UTF-8 stdout
+# so the script does not crash after successfully writing paper.json.
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 try:
     import pdfplumber
 except ImportError:
@@ -59,8 +68,17 @@ JOURNAL_MAP = {
 def find_poppler(prefix):
     cands = []
     if prefix:
-        cands += [os.path.join(prefix, "pdftoppm"), os.path.join(prefix, "pdftoppm.exe")]
-    cands += [os.environ.get("POPPLER_PDFTOPPM", ""), shutil.which("pdftoppm"), shutil.which("pdftoppm.exe")]
+        cands += [
+            os.path.join(prefix, "pdftoppm"),
+            os.path.join(prefix, "pdftoppm.exe"),
+            os.path.join(prefix, "pdftoppm.cmd"),
+        ]
+    cands += [
+        os.environ.get("POPPLER_PDFTOPPM", ""),
+        shutil.which("pdftoppm"),
+        shutil.which("pdftoppm.exe"),
+        shutil.which("pdftoppm.cmd"),
+    ]
     for c in cands:
         if c and os.path.isfile(c):
             return c
@@ -71,16 +89,21 @@ def render_page(pdf_path, page_index, out_png, dpi, poppler):
     if not poppler:
         return None
     prefix = out_png[:-4]
-    subprocess.run(
-        [poppler, "-f", str(page_index + 1), "-l", str(page_index + 1), "-r", str(dpi), "-png", pdf_path, prefix],
-        check=False,
-        capture_output=True,
-    )
+    cmd = [poppler, "-f", str(page_index + 1), "-l", str(page_index + 1), "-r", str(dpi), "-png", pdf_path, prefix]
+    # On Windows, .cmd/.bat shims (e.g. the bundled Codex runtime overrides)
+    # must be launched through the shell rather than as a bare executable.
+    use_shell = poppler.lower().endswith((".cmd", ".bat"))
+    subprocess.run(cmd, check=False, capture_output=True, shell=use_shell)
     for cand in sorted(glob.glob(prefix + "*.png")):
         if cand != out_png:
             os.replace(cand, out_png)
         if os.path.exists(out_png):
             return Image.open(out_png).convert("RGB")
+    print(
+        f"warning: pdftoppm produced no output for page {page_index + 1} ({poppler}); "
+        "figure captions will not be cropped",
+        file=sys.stderr,
+    )
     return None
 
 
@@ -279,6 +302,12 @@ def main():
 
     os.makedirs(args.out, exist_ok=True)
     poppler = find_poppler(args.poppler_prefix)
+    if not poppler:
+        print(
+            "warning: pdftoppm not found (pass --poppler-prefix or set POPPLER_PDFTOPPM); "
+            "figures will fall back to embedded images without cropped captions",
+            file=sys.stderr,
+        )
     scale = 300 / 72.0
 
     with pdfplumber.open(args.pdf) as pdf:

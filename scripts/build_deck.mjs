@@ -34,6 +34,12 @@ import { pathToFileURL } from "node:url";
 const PRESENTATIONS_SKILL_DIR =
   process.env.PRESENTATIONS_SKILL_DIR ||
   "C:/Users/13398/.codex/plugins/cache/openai-primary-runtime/presentations/26.805.11740/skills/presentations";
+// The bundled artifact-tool utilities resolve the runtime cache via
+// process.env.HOME; on Windows that variable is often unset when this script
+// is launched from a non-home working directory. Fall back to USERPROFILE.
+if (!process.env.HOME && process.env.USERPROFILE) {
+  process.env.HOME = process.env.USERPROFILE;
+}
 const utilsUrl = pathToFileURL(path.join(PRESENTATIONS_SKILL_DIR, "container_tools/artifact_tool_utils.mjs"));
 const { ensureArtifactToolWorkspace, importArtifactTool } = await import(utilsUrl.href);
 
